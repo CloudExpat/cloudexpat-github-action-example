@@ -234,3 +234,4 @@ Insights are generated after CloudExpat analyzes your resources. This happens au
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.
+
