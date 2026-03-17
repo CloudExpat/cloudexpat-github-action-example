@@ -1,5 +1,5 @@
 name: 'CloudExpat Cost Report'
-description: 'Post cloud cost and carbon footprint reports to your Pull Requests'
+description: 'Post cloud cost, savings insights, and carbon footprint reports to your Pull Requests'
 author: 'CloudExpat'
 
 branding:
@@ -18,6 +18,16 @@ inputs:
     description: 'Post report as PR comment (true/false)'
     required: false
     default: 'true'
+  service:
+    description: 'Service name to scope the report (from .cloudexpat.yml or manual)'
+    required: false
+  tags:
+    description: 'Cloud resource tags to filter by (format: key:value,key:value)'
+    required: false
+  config-file:
+    description: 'Path to .cloudexpat.yml config file'
+    required: false
+    default: '.cloudexpat.yml'
 
 outputs:
   report-file:
@@ -39,20 +49,86 @@ runs:
           exit 1
         fi
 
-        echo "Fetching cost report from CloudExpat..."
+        SERVICE="${{ inputs.service }}"
+        TAGS="${{ inputs.tags }}"
+        CONFIG_FILE="${{ inputs.config-file }}"
 
+        # Parse .cloudexpat.yml if it exists and no explicit inputs provided
+        if [ -f "$CONFIG_FILE" ] && [ -z "$SERVICE" ]; then
+          echo "Found config file: $CONFIG_FILE"
+          # Simple YAML parsing for service and tags
+          CFG_SERVICE=$(grep -E '^\s*service:' "$CONFIG_FILE" 2>/dev/null | head -1 | sed 's/.*service:\s*//' | tr -d '"'"'" | xargs)
+          if [ -n "$CFG_SERVICE" ]; then
+            SERVICE="$CFG_SERVICE"
+            echo "Using service from config: $SERVICE"
+          fi
+
+          if [ -z "$TAGS" ]; then
+            # Parse tags block: extract key: value pairs under tags:
+            IN_TAGS=false
+            CFG_TAGS=""
+            while IFS= read -r line; do
+              if echo "$line" | grep -qE '^\s*tags:\s*$'; then
+                IN_TAGS=true
+                continue
+              fi
+              if [ "$IN_TAGS" = true ]; then
+                if echo "$line" | grep -qE '^\s+\S+:'; then
+                  key=$(echo "$line" | sed 's/^\s*//' | cut -d: -f1 | xargs)
+                  val=$(echo "$line" | cut -d: -f2- | tr -d '"'"'" | xargs)
+                  if [ -n "$CFG_TAGS" ]; then
+                    CFG_TAGS="${CFG_TAGS},${key}:${val}"
+                  else
+                    CFG_TAGS="${key}:${val}"
+                  fi
+                else
+                  IN_TAGS=false
+                fi
+              fi
+            done < "$CONFIG_FILE"
+            if [ -n "$CFG_TAGS" ]; then
+              TAGS="$CFG_TAGS"
+              echo "Using tags from config: $TAGS"
+            fi
+          fi
+        fi
+
+        # Build query params
+        QUERY="format=markdown"
+        if [ -n "$SERVICE" ]; then
+          QUERY="${QUERY}&service=$(echo "$SERVICE" | sed 's/ /%20/g')"
+        fi
+        if [ -n "$TAGS" ]; then
+          QUERY="${QUERY}&tags=$(echo "$TAGS" | sed 's/ /%20/g')"
+        fi
+
+        echo "Fetching enhanced cost report from CloudExpat..."
+
+        # Try enhanced endpoint first
         RESPONSE=$(curl -s -w "\n%{http_code}" \
-          "${{ inputs.api-url }}/v1/report?format=markdown" \
+          "${{ inputs.api-url }}/v1/report/enhanced?${QUERY}" \
           -H "Authorization: Bearer ${{ inputs.api-key }}" \
           -H "Content-Type: application/json")
 
         HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
         BODY=$(echo "$RESPONSE" | sed '$d')
 
+        # Fall back to basic report if enhanced endpoint fails
         if [ "$HTTP_CODE" != "200" ]; then
-          echo "::error::Failed to fetch report. HTTP $HTTP_CODE"
-          echo "success=false" >> $GITHUB_OUTPUT
-          exit 1
+          echo "Enhanced endpoint returned HTTP $HTTP_CODE, falling back to basic report..."
+          RESPONSE=$(curl -s -w "\n%{http_code}" \
+            "${{ inputs.api-url }}/v1/report?format=markdown" \
+            -H "Authorization: Bearer ${{ inputs.api-key }}" \
+            -H "Content-Type: application/json")
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Failed to fetch report. HTTP $HTTP_CODE"
+            echo "success=false" >> $GITHUB_OUTPUT
+            exit 1
+          fi
         fi
 
         # Save report to file

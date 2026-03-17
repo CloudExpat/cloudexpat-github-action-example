@@ -3,14 +3,15 @@
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-CloudExpat%20Cost%20Report-blue?logo=github)](https://github.com/marketplace/actions/cloudexpat-cost-report)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Automatically post cloud cost and carbon footprint reports to your Pull Requests.
+Automatically post cloud cost reports with **savings insights, budget tracking, and carbon footprint** to your Pull Requests.
 
 ## Features
 
-- **Cost Summary** - Cloud spending across all your connected accounts
-- **Carbon Footprint** - Environmental impact of your cloud usage
-- **Trend Analysis** - Week-over-week changes
-- **Multi-Cloud** - AWS, Azure, and GCP support
+- **Cost Health Score** — A-F grade showing your cloud cost health at a glance
+- **Savings Opportunities** — Top optimization insights ranked by potential savings
+- **Budget Tracking** — Burn rate, projections, and overrun alerts
+- **Carbon Footprint** — Environmental impact of your cloud usage
+- **Multi-Cloud** — AWS, Azure, and GCP support
 
 ## Usage
 
@@ -28,12 +29,65 @@ jobs:
   cost-report:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: CloudExpat/cost-report@v1
         with:
           api-key: ${{ secrets.CLOUDEXPAT_API_KEY }}
 ```
 
 That's it! The action will post a cost report comment on every PR.
+
+## Example Output
+
+```markdown
+## ☁️ CloudExpat Cost Report
+
+**Cost Health: C** · $4.3K/wk · ↑12.4% · 3 savings opportunities ($890/mo)
+
+<details>
+<summary>💰 Cost Summary ($4.3K this week, +$470 vs last week)</summary>
+
+| Account | Provider | This Week | Change |
+|---------|----------|----------:|-------:|
+| Production | AWS | $3200.00 | +8.2% |
+| Staging | Azure | $780.00 | +28.1% ⚠️ |
+| Analytics | GCP | $300.00 | -2.0% |
+
+</details>
+
+<details>
+<summary>🔍 Top Savings Opportunities — $890/mo potential</summary>
+
+| # | Issue | Resource | Savings | Priority |
+|---|-------|----------|--------:|----------|
+| 1 | Oversized Instances | `i-0abc123` (m5.2xlarge) | $420/mo | 🔴 High |
+| 2 | Dev/Test Always-On | `i-0def456` | $310/mo | 🟡 Medium |
+| 3 | Unattached EBS Volumes | `vol-0789abc` | $160/mo | 🟡 Medium |
+
+[View all insights →](https://app.cloudexpat.com/dashboard/optimization)
+
+</details>
+
+<details>
+<summary>📊 Budget Status — $34,200 / $50,000 (68%)</summary>
+
+**Monthly Budget**: $34,200 of $50,000 used (68.4%)
+**Burn Rate**: $1,710/day · **Projected**: $51,200 (+$1,200 over budget)
+**Days Remaining**: 12
+
+</details>
+
+<details>
+<summary>🌱 Carbon Footprint (331 kgCO2e, +7.1%)</summary>
+
+| Account | Current | Change |
+|---------|--------:|-------:|
+| Production | 245 kgCO2e | +11.4% |
+| Staging | 34 kgCO2e | -10.5% |
+| Analytics | 52 kgCO2e | +2.0% |
+
+</details>
+```
 
 ## Setup
 
@@ -55,30 +109,15 @@ That's it! The action will post a cost report comment on every PR.
 
 Create `.github/workflows/cloudexpat.yml` with the usage example above.
 
-## Example Output
+### 4. (Optional) Add Config File
 
-```markdown
-## CloudExpat Cost Report
+Create `.cloudexpat.yml` in your repo root to scope reports to a specific service:
 
-**Report Period**: Dec 16 - Dec 23, 2025
-
-### Cost Summary
-
-| Account     | Provider | This Week  | Last Week  | Change  |
-|-------------|----------|------------|------------|---------|
-| Production  | AWS      | $2,450.00  | $2,200.00  | +11.4%  |
-| Staging     | Azure    | $340.00    | $380.00    | -10.5%  |
-| Analytics   | GCP      | $520.00    | $510.00    | +2.0%   |
-| **Total**   |          | **$3,310** | **$3,090** | **+7.1%** |
-
-### Carbon Emissions
-
-| Account     | This Week    | Last Week    | Change  |
-|-------------|--------------|--------------|---------|
-| Production  | 245 kgCO2e   | 220 kgCO2e   | +11.4%  |
-| Staging     | 34 kgCO2e    | 38 kgCO2e    | -10.5%  |
-| Analytics   | 52 kgCO2e    | 51 kgCO2e    | +2.0%   |
-| **Total**   | **331 kgCO2e** | **309 kgCO2e** | **+7.1%** |
+```yaml
+service: payments-api
+tags:
+  service: payments
+  environment: production
 ```
 
 ## Inputs
@@ -88,6 +127,9 @@ Create `.github/workflows/cloudexpat.yml` with the usage example above.
 | `api-key` | Your CloudExpat API key | Yes | - |
 | `api-url` | API URL (for testing) | No | `https://data.cloudexpat.com` |
 | `post-comment` | Post as PR comment | No | `true` |
+| `service` | Service name to scope the report | No | - |
+| `tags` | Resource tags to filter (format: `key:value,key:value`) | No | - |
+| `config-file` | Path to `.cloudexpat.yml` | No | `.cloudexpat.yml` |
 
 ## Outputs
 
@@ -97,6 +139,24 @@ Create `.github/workflows/cloudexpat.yml` with the usage example above.
 | `success` | Whether the report was fetched successfully |
 
 ## Configuration Options
+
+### Scope by Service
+
+```yaml
+- uses: CloudExpat/cost-report@v1
+  with:
+    api-key: ${{ secrets.CLOUDEXPAT_API_KEY }}
+    service: payments-api
+```
+
+### Filter by Tags
+
+```yaml
+- uses: CloudExpat/cost-report@v1
+  with:
+    api-key: ${{ secrets.CLOUDEXPAT_API_KEY }}
+    tags: 'environment:production,team:platform'
+```
 
 ### Run on Schedule
 
@@ -123,6 +183,18 @@ on:
     post-comment: 'false'
 ```
 
+## `.cloudexpat.yml` Reference
+
+```yaml
+# Service name — scopes the report to resources tagged with this service
+service: my-service
+
+# Tag filters — only include resources matching these tags
+tags:
+  environment: production
+  team: platform
+```
+
 ## Troubleshooting
 
 ### "CloudExpat API key is required"
@@ -140,6 +212,10 @@ No cloud accounts connected. Add at least one AWS, Azure, or GCP account in Clou
 ### No PR comment appears
 
 Ensure your workflow has `pull-requests: write` permission.
+
+### No insights showing
+
+Insights are generated after CloudExpat analyzes your resources. This happens automatically within 24 hours of connecting a cloud account.
 
 ## Security
 
