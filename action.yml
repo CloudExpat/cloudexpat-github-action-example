@@ -28,6 +28,10 @@ inputs:
     description: 'Path to .cloudexpat.yml config file'
     required: false
     default: '.cloudexpat.yml'
+  auto-detect:
+    description: 'Auto-detect repo name and use as tag filter (true/false)'
+    required: false
+    default: 'true'
 
 outputs:
   report-file:
@@ -93,6 +97,16 @@ runs:
           fi
         fi
 
+        # Auto-detect repo context if no service/tags provided
+        if [ -z "$SERVICE" ] && [ -z "$TAGS" ] && [ "${{ inputs.auto-detect }}" = "true" ]; then
+          REPO_FULL="${GITHUB_REPOSITORY}"       # e.g. "myorg/payments-api"
+          REPO_NAME="${GITHUB_REPOSITORY##*/}"   # e.g. "payments-api"
+          if [ -n "$REPO_NAME" ]; then
+            TAGS="repo:${REPO_FULL},service:${REPO_NAME}"
+            echo "Auto-detected repo context: $TAGS"
+          fi
+        fi
+
         # Build query params
         QUERY="format=markdown"
         if [ -n "$SERVICE" ]; then
@@ -108,7 +122,9 @@ runs:
         RESPONSE=$(curl -s -w "\n%{http_code}" \
           "${{ inputs.api-url }}/v1/report/enhanced?${QUERY}" \
           -H "Authorization: Bearer ${{ inputs.api-key }}" \
-          -H "Content-Type: application/json")
+          -H "Content-Type: application/json" \
+          -H "X-GitHub-Repository: ${GITHUB_REPOSITORY}" \
+          -H "X-GitHub-PR: ${{ github.event.pull_request.number }}")
 
         HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
         BODY=$(echo "$RESPONSE" | sed '$d')
